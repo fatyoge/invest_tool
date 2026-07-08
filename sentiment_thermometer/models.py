@@ -129,3 +129,55 @@ class Temperature:
     context: Optional[Context]
     generated_at: datetime
     meta: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class EventCluster:
+    event_type: EventType
+    sentiment: float                 # [-1, 1]
+    materiality: float               # [0, 1]
+    theme: Theme
+    item_count: int
+    source_span: int
+    first_seen: datetime
+    last_seen: datetime
+    summary: str
+    source_type: str
+    title: str
+    members: tuple[ScoredItem, ...]
+
+
+def _mode(values):
+    """众数；同票取最早出现。values 元素须可哈希（Theme Enum / str）。"""
+    freq: dict = {}
+    first: dict = {}
+    for i, v in enumerate(values):
+        freq[v] = freq.get(v, 0) + 1
+        first.setdefault(v, i)
+    return max(freq, key=lambda v: (freq[v], -first[v]))
+
+
+def make_event_cluster(members: list[ScoredItem]) -> EventCluster:
+    members = list(members)
+    if not members:
+        raise ValueError("make_event_cluster requires at least one member")
+    wsum = sum(m.materiality for m in members)
+    if wsum > 0:
+        sentiment = sum(m.sentiment * m.materiality for m in members) / wsum
+    else:
+        sentiment = sum(m.sentiment for m in members) / len(members)
+    rep = max(members, key=lambda m: (m.materiality, m.confidence))
+    return EventCluster(
+        event_type=members[0].event_type,
+        sentiment=_clip(sentiment, -1.0, 1.0),
+        materiality=max(m.materiality for m in members),
+        theme=_mode([m.theme for m in members]),
+        item_count=len(members),
+        source_span=len({m.raw.source_type for m in members}),
+        first_seen=min(m.raw.timestamp for m in members),
+        last_seen=max(m.raw.timestamp for m in members),
+        summary=rep.summary or rep.raw.title,
+        source_type=_mode([m.raw.source_type for m in members]),
+        title=rep.raw.title,
+        members=tuple(members),
+    )

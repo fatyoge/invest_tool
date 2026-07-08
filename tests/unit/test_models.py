@@ -3,6 +3,7 @@ import pytest
 from sentiment_thermometer.models import (
     RawItem, ScoredItem, Temperature, ExtremeFlag, Confidence, CalibrationNote,
     ThemeReading, Context, EventType, Theme, make_raw_item, make_scored_item,
+    EventCluster, make_event_cluster,
 )
 
 
@@ -42,3 +43,39 @@ def test_temperature_is_frozen():
     )
     with pytest.raises(Exception):
         t.level = 99  # frozen dataclass 不可变
+
+
+def _member(title, source_type, sentiment, materiality, theme, ts, summary=None, confidence=0.9):
+    raw = make_raw_item(title=title, text=title, url="u", source_type=source_type,
+                        source_name=source_type, timestamp=ts)
+    return make_scored_item(raw=raw, sentiment=sentiment, materiality=materiality,
+                            event_type=EventType.EARNINGS, theme=theme,
+                            entities_mentioned=[], summary=summary or title, confidence=confidence)
+
+
+def test_make_event_cluster_aggregates_members():
+    ts1 = datetime(2026, 7, 5); ts2 = datetime(2026, 7, 6)
+    m1 = _member("平安银行业绩大增", "news",      sentiment=0.8, materiality=0.7,
+                 theme=Theme.FINANCIALS, ts=ts1, summary="业绩大增", confidence=0.9)
+    m2 = _member("平安银行净利增长", "official",  sentiment=0.6, materiality=0.9,
+                 theme=Theme.FINANCIALS, ts=ts2, summary="净利增长", confidence=0.95)
+    c = make_event_cluster([m1, m2])
+    assert isinstance(c, EventCluster)
+    assert c.event_type == EventType.EARNINGS
+    assert c.materiality == 0.9                       # max
+    assert c.item_count == 2
+    assert c.source_span == 2                         # news + official
+    assert c.first_seen == ts1 and c.last_seen == ts2
+    # materiality 加权均值：(0.8*0.7 + 0.6*0.9)/(0.7+0.9) = 1.10/1.6 = 0.6875
+    assert abs(c.sentiment - 0.6875) < 1e-9
+    assert c.theme == Theme.FINANCIALS                # modal
+    assert c.source_type == "news"                    # 两类各 1 票 → 取最早出现(m1=news)
+    # 代表 = 最高 (materiality, confidence) = m2
+    assert c.summary == "净利增长" and c.title == "平安银行净利增长"
+    assert c.members == (m1, m2)
+
+
+def test_event_cluster_is_frozen():
+    c = make_event_cluster([_member("t", "news", 0.1, 0.2, Theme.MARKET, datetime(2026, 7, 6))])
+    with pytest.raises(Exception):
+        c.materiality = 0.99   # frozen 不可变
