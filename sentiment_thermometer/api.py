@@ -10,6 +10,7 @@ from sentiment_thermometer.prep.dedup import dedup_items
 from sentiment_thermometer.scoring.llm_client import LLMClient, ZhipuLLMClient
 from sentiment_thermometer.scoring.llm_scorer import score
 from sentiment_thermometer.core.aggregate import aggregate
+from sentiment_thermometer.cluster.event_cluster import cluster_events
 from sentiment_thermometer.models import Temperature
 
 
@@ -36,4 +37,5 @@ def read(entity: Entity, window: TimeWindow | None = None, *,
     raws = normalize_items(raws)
     raws = dedup_items(raws, jaccard_threshold=cfg.dedup_jaccard_threshold, k=cfg.dedup_shingle_k)
     scored = score(raws, entity, llm_client, cfg)
-    return aggregate(scored, entity=entity, window=window, as_of=as_of, cfg=cfg)
+    inputs = cluster_events(scored, cfg) if cfg.cluster_enabled else scored
+    return aggregate(inputs, entity=entity, window=window, as_of=as_of, cfg=cfg)
