@@ -2,7 +2,7 @@ from datetime import datetime
 import math
 from sentiment_thermometer.core.weights import source_credibility, recency_decay, novelty, weight
 from sentiment_thermometer.entity import TimeWindow
-from sentiment_thermometer.models import make_raw_item, make_scored_item, EventType, Theme
+from sentiment_thermometer.models import make_raw_item, make_scored_item, make_event_cluster, EventType, Theme
 from sentiment_thermometer.config import default_config
 
 
@@ -41,3 +41,15 @@ def test_weight_combines_factors(cfg):
 
 def test_novelty_is_one(cfg):
     assert novelty(None, cfg) == 1.0
+
+
+def test_weight_accepts_event_cluster(cfg):
+    from sentiment_thermometer.core.weights import weight
+    as_of = datetime(2026, 7, 7, 12, 0)
+    w = TimeWindow(days=7)
+    # 两个 official 成员，时间=as_of（recency=1.0）；materiality max=0.9；modal source=official(cred 1.0)
+    m1 = _scored(sent=0.5, mat=0.9, source_type="official", ts=as_of)
+    m2 = _scored(sent=0.4, mat=0.5, source_type="official", ts=as_of)
+    c = make_event_cluster([m1, m2])
+    # weight = materiality(0.9) * source_cred(official=1.0) * recency(1.0) * novelty(1.0) = 0.9
+    assert abs(weight(c, as_of, w, cfg) - 0.9) < 1e-9

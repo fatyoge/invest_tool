@@ -1,6 +1,7 @@
 from __future__ import annotations
 import math
-from sentiment_thermometer.models import ScoredItem
+from sentiment_thermometer.models import ScoredItem, EventCluster
+from sentiment_thermometer.core._view import to_view
 
 
 def source_credibility(source_type: str, cfg) -> float:
@@ -13,14 +14,15 @@ def recency_decay(item_ts, as_of, window, cfg) -> float:
 
 
 def novelty(item, cfg) -> float:
-    # 去重幸存者 = 1.0（前置 prep 已剔除转载）；预留接口给事件聚类 novelty
+    # 去重幸存者 = 1.0；事件聚类抗稀释来自 collapse + materiality=max 主导，novelty 保持 1.0
     return 1.0
 
 
-def weight(item: ScoredItem, as_of, window, cfg) -> float:
+def weight(item: ScoredItem | EventCluster, as_of, window, cfg) -> float:
+    v = to_view(item)
     return (
-        item.materiality
-        * source_credibility(item.raw.source_type, cfg)
-        * recency_decay(item.raw.timestamp, as_of, window, cfg)
+        v.materiality
+        * source_credibility(v.source_type, cfg)
+        * recency_decay(v.timestamp, as_of, window, cfg)
         * novelty(item, cfg)
     )
