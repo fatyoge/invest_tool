@@ -2,8 +2,9 @@ from __future__ import annotations
 from datetime import datetime
 from collections import defaultdict
 from sentiment_thermometer.models import (
-    ScoredItem, Temperature, ThemeReading, Confidence,
+    ScoredItem, EventCluster, Temperature, ThemeReading, Confidence,
 )
+from sentiment_thermometer.core._view import to_view, AggView
 from sentiment_thermometer.core.weights import weight
 from sentiment_thermometer.core.calibrate import s_curve, detect_extreme, build_calibration_note
 
@@ -12,29 +13,29 @@ def _clip01(x: float) -> float:
     return max(0.0, min(1.0, x))
 
 
-def _themes(scored, ws, total_w, k) -> list[ThemeReading]:
+def _themes(views: list[AggView], ws, total_w, k) -> list[ThemeReading]:
     groups: dict = defaultdict(list)
-    for s, w in zip(scored, ws):
-        groups[s.theme].append((s, w))
+    for v, w in zip(views, ws):
+        groups[v.theme].append((v, w))
     out: list[ThemeReading] = []
     for theme, members in groups.items():
         tw = sum(w for _, w in members)
-        sub_raw = (sum(s.sentiment * w for s, w in members) / tw) if tw > 0 else 0.0
-        rep = max(members, key=lambda sw: sw[1])[0]
+        sub_raw = (sum(v.sentiment * w for v, w in members) / tw) if tw > 0 else 0.0
+        rep = max(members, key=lambda vw: vw[1])[0]
         out.append(ThemeReading(
             theme=theme, level=s_curve(sub_raw, k),
             sample_count=len(members),
-            representative_summary=rep.summary or rep.raw.title,
+            representative_summary=rep.summary or rep.title,
         ))
     out.sort(key=lambda tr: -tr.sample_count)
     return out
 
 
-def _confidence(scored, cfg) -> Confidence:
-    n = len(scored)
+def _confidence(views: list[AggView], cfg) -> Confidence:
+    n = len(views)
     by_type: dict = defaultdict(int)
-    for s in scored:
-        by_type[s.raw.source_type] += 1
+    for v in views:
+        by_type[v.source_type] += 1
     source_type_count = len(by_type)
     source_skew = (max(by_type.values()) / n) if n else 0.0
     window_completeness = 1.0 if n > 0 else 0.0
@@ -54,8 +55,10 @@ def _confidence(scored, cfg) -> Confidence:
     )
 
 
-def aggregate(scored: list[ScoredItem], *, entity, window, as_of: datetime, cfg) -> Temperature:
-    n = len(scored)
+def aggregate(items: list[ScoredItem | EventCluster], *, entity, window,
+              as_of: datetime, cfg) -> Temperature:
+    views = [to_view(it) for it in items]
+    n = len(views)
     if n == 0:
         return Temperature(
             entity=entity, window=window, level=50.0, dispersion=0.0, themes=[],
@@ -65,11 +68,11 @@ def aggregate(scored: list[ScoredItem], *, entity, window, as_of: datetime, cfg)
             generated_at=as_of, meta={"sample_n": 0, "level_raw": 0.0, "empty": True},
         )
 
-    ws = [weight(s, as_of, window, cfg) for s in scored]
+    ws = [weight(it, as_of, window, cfg) for it in items]
     total_w = sum(ws)
     if total_w > 0:
-        level_raw = sum(s.sentiment * w for s, w in zip(scored, ws)) / total_w
-        var = sum(w * (s.sentiment - level_raw) ** 2 for s, w in zip(scored, ws)) / total_w
+        level_raw = sum(v.sentiment * w for v, w in zip(views, ws)) / total_w
+        var = sum(w * (v.sentiment - level_raw) ** 2 for v, w in zip(views, ws)) / total_w
     else:
         level_raw = 0.0
         var = 0.0
@@ -78,9 +81,9 @@ def aggregate(scored: list[ScoredItem], *, entity, window, as_of: datetime, cfg)
 
     return Temperature(
         entity=entity, window=window, level=level, dispersion=dispersion,
-        themes=_themes(scored, ws, total_w, cfg.s_curve_k),
+        themes=_themes(views, ws, total_w, cfg.s_curve_k),
         extreme=detect_extreme(level, dispersion, cfg),
-        confidence=_confidence(scored, cfg),
+        confidence=_confidence(views, cfg),
         calibration=build_calibration_note(cfg), context=None,
         generated_at=as_of,
         meta={"sample_n": n, "level_raw": level_raw, "dispersion": dispersion},

@@ -2,7 +2,8 @@ from datetime import datetime
 from sentiment_thermometer.core.aggregate import aggregate
 from sentiment_thermometer.entity import Entity, TimeWindow
 from sentiment_thermometer.models import (
-    make_raw_item, make_scored_item, Theme, EventType, Temperature, ExtremeFlag,
+    make_raw_item, make_scored_item, make_event_cluster, EventCluster,
+    Theme, EventType, Temperature, ExtremeFlag,
 )
 from sentiment_thermometer.config import default_config
 
@@ -75,3 +76,27 @@ def test_aggregate_confidence_high_and_low():
     low = _agg([_s(0.3, 0.5, "news")])
     assert low.confidence.completeness == "low"
     assert low.confidence.discount_note is not None
+
+
+def test_aggregate_accepts_event_cluster():
+    # 1 个聚类（10 条「业绩平稳」塌缩：mat0.3 / sentiment+0.3 / modal news）+ 1 条重大利空单例
+    flat_members = [_s(0.3, 0.3, "news", theme=Theme.FINANCIALS, etype=EventType.EARNINGS)
+                    for _ in range(10)]
+    cluster = make_event_cluster(flat_members)
+    major = _s(-0.9, 0.95, "official", theme=Theme.OPERATIONS, etype=EventType.REGULATORY)
+    t = _agg([cluster, major])
+    assert isinstance(t, Temperature)
+    assert t.confidence.sample_n == 2          # 1 cluster + 1 singleton
+    assert t.level < 25.0                       # 重大利空主导（抗稀释）
+
+
+def test_aggregate_cluster_dominates_more_than_diluted_singletons():
+    # 同样 10 条 +0.3 不聚类（直接喂），会被稀释到接近中性
+    diluted = [_s(0.3, 0.3, "news", theme=Theme.FINANCIALS, etype=EventType.EARNINGS)
+               for _ in range(10)]
+    diluted.append(_s(-0.9, 0.95, "official", theme=Theme.OPERATIONS, etype=EventType.REGULATORY))
+    flat_members = [_s(0.3, 0.3, "news", theme=Theme.FINANCIALS, etype=EventType.EARNINGS)
+                    for _ in range(10)]
+    clustered = _agg([make_event_cluster(flat_members),
+                      _s(-0.9, 0.95, "official", theme=Theme.OPERATIONS, etype=EventType.REGULATORY)])
+    assert clustered.level < _agg(diluted).level   # 聚类后利空更主导
