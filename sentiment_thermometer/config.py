@@ -24,6 +24,11 @@ class Config:
     # 预处理/去重
     dedup_jaccard_threshold: float = 0.8
     dedup_shingle_k: int = 4
+    # 事件聚类（phase 4）
+    cluster_enabled: bool = True
+    cluster_jaccard_threshold: float = 0.5    # 低于 dedup 0.8：合并同事件多角度，非近似转载
+    cluster_shingle_k: int = 4
+    cluster_min_size: int = 2                 # 成员数 < 此值的同事件组原样吐 ScoredItem 单例
     # 重试/缓存
     retry_backoff_seconds: tuple[int, ...] = (1, 2, 4)
     cache_ttl_seconds: int = 600

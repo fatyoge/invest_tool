@@ -21,6 +21,10 @@ def test_default_config_has_documented_defaults():
     assert c.llm_api_key_env == "ZHIPUAI_API_KEY"
     assert c.llm_batch_token_budget == 6000
     assert c.llm_max_retries == 2
+    assert c.cluster_enabled is True
+    assert c.cluster_jaccard_threshold == 0.5
+    assert c.cluster_shingle_k == 4
+    assert c.cluster_min_size == 2
     assert c.llm_temperature == 0.1
 
 
