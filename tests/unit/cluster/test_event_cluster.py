@@ -18,9 +18,11 @@ def _s(title, etype=EventType.EARNINGS, source_type="news", sentiment=0.3,
 
 
 def test_clusters_same_event_same_type():
+    # 不同标题 + 共享长摘要 → 高 jaccard(~0.66) ≥ 阈值 → 聚为一簇
+    summary = "平安银行发布的上半年财报显示，净利润同比实现较大幅度增长，营收与资产质量均稳步提升。"
     items = [
-        _s("平安银行业绩大增", summary="平安银行上半年净利润同比增长"),
-        _s("平安银行业绩大增", summary="平安银行上半年净利润同比增长"),  # 同标题+同摘要 → jaccard=1.0 ≥ 阈值
+        _s("平安银行上半年净利润同比增长", summary=summary),
+        _s("平安银行中报业绩超预期", summary=summary),
     ]
     out = cluster_events(items, default_config())
     assert len(out) == 1
