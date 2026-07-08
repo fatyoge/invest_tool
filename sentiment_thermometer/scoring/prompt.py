@@ -24,7 +24,7 @@ JSON_CONTRACT = (
 
 
 def build_messages(items: list[RawItem], entity) -> list[dict]:
-    lines = [SYSTEM_PROMPT, JSON_CONTRACT, "", "待分析条目（实体: %s %s）：" % (entity.kind, entity.ref)]
+    lines = ["待分析条目（实体: %s %s）：" % (entity.kind, entity.ref)]
     for i, it in enumerate(items):
         lines.append("[%d] source_type=%s | %s" % (i, it.source_type, (it.text or it.title)))
     user_text = "\n".join(lines)
